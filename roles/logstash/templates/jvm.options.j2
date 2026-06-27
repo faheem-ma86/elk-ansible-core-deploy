@@ -1,0 +1,16 @@
+## JVM Heap - Managed by Ansible
+-Xms{{ logstash_heap_size }}
+-Xmx{{ logstash_heap_size }}
+
+## GC
+-XX:+UseG1GC
+-XX:G1ReservePercent=25
+-XX:InitiatingHeapOccupancyPercent=30
+
+-Djava.awt.headless=true
+-Dfile.encoding=UTF-8
+-Djruby.compile.invokedynamic=true
+-XX:+HeapDumpOnOutOfMemoryError
+-XX:HeapDumpPath=/var/lib/logstash
+
+-Xlog:gc*,gc+age=trace,safepoint:file=/var/log/logstash/gc.log:utctime,pid,tags:filecount=16,filesize=32m

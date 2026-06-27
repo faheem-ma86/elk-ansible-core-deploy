@@ -1,0 +1,13 @@
+---
+common_packages:
+  - apt-transport-https
+  - ca-certificates
+  - curl
+  - gnupg
+  - software-properties-common
+  - net-tools
+  - jq
+  - unzip
+  - chrony
+  - python3-pip
+  - openjdk-17-jdk-headless

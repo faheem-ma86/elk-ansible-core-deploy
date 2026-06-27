@@ -1,0 +1,9 @@
+## JVM Heap - Managed by Ansible
+## Node: {{ inventory_hostname }}
+## Tier: {% if es_node_master and not es_node_data %}master{% else %}{{ es_data_tier }}{% endif %}
+
+-Xms{{ es_effective_heap | trim }}
+-Xmx{{ es_effective_heap | trim }}
+
+## GC logging
+-Xlog:gc*,gc+age=trace,safepoint:file={{ es_log_path }}/gc.log:utctime,pid,tags:filecount=32,filesize=64m

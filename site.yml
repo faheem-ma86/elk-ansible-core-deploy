@@ -1,0 +1,179 @@
+---
+# ============================================================================
+# ELK 8.x Production Deployment - Site Playbook
+# ============================================================================
+# Topology:
+#   3x Elasticsearch Master Nodes
+#   2x Elasticsearch Data Hot Nodes
+#   1x Elasticsearch Data Warm Node
+#   1x Elasticsearch Data Cold Node
+#   1x Logstash Node
+#   1x Kibana Node
+# ============================================================================
+
+- name: Apply common baseline to all ELK nodes
+  hosts: elk
+  become: true
+  roles:
+    - common
+
+- name: Generate and distribute TLS certificates
+  hosts: elk
+  become: true
+  roles:
+    - certificates
+
+- name: Deploy Elasticsearch master nodes
+  hosts: es_master
+  become: true
+  serial: 1
+  roles:
+    - role: elasticsearch
+      vars:
+        es_node_master: true
+        es_node_data: false
+        es_node_ingest: false
+
+- name: Deploy Elasticsearch data hot nodes
+  hosts: es_data_hot
+  become: true
+  roles:
+    - role: elasticsearch
+      vars:
+        es_node_master: false
+        es_node_data: true
+        es_node_ingest: true
+        es_data_tier: hot
+
+- name: Deploy Elasticsearch data warm node
+  hosts: es_data_warm
+  become: true
+  roles:
+    - role: elasticsearch
+      vars:
+        es_node_master: false
+        es_node_data: true
+        es_node_ingest: false
+        es_data_tier: warm
+
+- name: Deploy Elasticsearch data cold node
+  hosts: es_data_cold
+  become: true
+  roles:
+    - role: elasticsearch
+      vars:
+        es_node_master: false
+        es_node_data: true
+        es_node_ingest: false
+        es_data_tier: cold
+
+- name: Deploy Logstash
+  hosts: logstash
+  become: true
+  roles:
+    - logstash
+
+- name: Deploy Kibana
+  hosts: kibana
+  become: true
+  roles:
+    - kibana
+
+- name: Initialize cluster security and ILM
+  hosts: es_master[0]
+  become: true
+  tasks:
+    - name: Wait for cluster to be green
+      ansible.builtin.uri:
+        url: "https://{{ ansible_hostname }}:9200/_cluster/health?wait_for_status=green&timeout=120s"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+      register: cluster_health
+      retries: 30
+      delay: 10
+      until: cluster_health.status == 200
+
+    - name: Display cluster health
+      ansible.builtin.debug:
+        msg: "Cluster status: {{ cluster_health.json.status }} | Nodes: {{ cluster_health.json.number_of_nodes }}"
+
+    - name: Create ILM policy
+      ansible.builtin.uri:
+        url: "https://{{ ansible_hostname }}:9200/_ilm/policy/elk-tiered-policy"
+        method: PUT
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+        body_format: json
+        body: |
+          {
+            "policy": {
+              "phases": {
+                "hot": {
+                  "min_age": "0ms",
+                  "actions": {
+                    "rollover": {
+                      "max_primary_shard_size": "50gb",
+                      "max_age": "7d"
+                    },
+                    "set_priority": { "priority": 100 }
+                  }
+                },
+                "warm": {
+                  "min_age": "7d",
+                  "actions": {
+                    "shrink": { "number_of_shards": 1 },
+                    "forcemerge": { "max_num_segments": 1 },
+                    "allocate": {
+                      "require": { "data": "warm" }
+                    },
+                    "set_priority": { "priority": 50 }
+                  }
+                },
+                "cold": {
+                  "min_age": "30d",
+                  "actions": {
+                    "allocate": {
+                      "require": { "data": "cold" }
+                    },
+                    "set_priority": { "priority": 0 }
+                  }
+                },
+                "delete": {
+                  "min_age": "90d",
+                  "actions": {
+                    "delete": {}
+                  }
+                }
+              }
+            }
+          }
+        status_code: 200
+
+    - name: Create index template with ILM
+      ansible.builtin.uri:
+        url: "https://{{ ansible_hostname }}:9200/_index_template/elk-logs-template"
+        method: PUT
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+        body_format: json
+        body: |
+          {
+            "index_patterns": ["logs-*", "filebeat-*", "logstash-*"],
+            "template": {
+              "settings": {
+                "number_of_shards": 2,
+                "number_of_replicas": 1,
+                "index.lifecycle.name": "elk-tiered-policy",
+                "index.routing.allocation.require.data": "hot"
+              }
+            },
+            "priority": 500
+          }
+        status_code: 200

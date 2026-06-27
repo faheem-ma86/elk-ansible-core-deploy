@@ -1,0 +1,55 @@
+---
+# ============================================================================
+# Global Variables - All ELK Nodes
+# ============================================================================
+
+# --- ELK Stack Version ---
+elk_version: "8.15.3"
+elk_major_version: "8"
+
+# --- Elasticsearch Cluster ---
+es_cluster_name: "elk-production"
+es_heap_size_master: "2g"
+es_heap_size_data_hot: "16g"
+es_heap_size_data_warm: "8g"
+es_heap_size_data_cold: "4g"
+
+# --- Network ---
+es_http_port: 9200
+es_transport_port: 9300
+logstash_beats_port: 5044
+logstash_http_port: 9600
+kibana_port: 5601
+
+# --- Paths ---
+es_data_path: "/var/lib/elasticsearch"
+es_log_path: "/var/log/elasticsearch"
+es_certs_dir: "/etc/elasticsearch/certs"
+logstash_certs_dir: "/etc/logstash/certs"
+kibana_certs_dir: "/etc/kibana/certs"
+cert_generate_dir: "/opt/elk-certs"
+
+# --- Security ---
+es_security_enabled: true
+es_elastic_password: "{{ vault_es_elastic_password }}"
+es_kibana_password: "{{ vault_es_kibana_password }}"
+es_logstash_password: "{{ vault_es_logstash_password }}"
+
+# --- Master Node Discovery ---
+es_initial_master_nodes:
+  - es-master-01
+  - es-master-02
+  - es-master-03
+
+es_seed_hosts:
+  - 10.0.1.11
+  - 10.0.1.12
+  - 10.0.1.13
+
+# --- OS Tuning ---
+es_max_open_files: 65535
+es_max_map_count: 262144
+es_swappiness: 1
+
+# --- NTP ---
+ntp_timezone: "UTC"

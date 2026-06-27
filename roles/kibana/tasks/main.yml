@@ -1,0 +1,98 @@
+---
+# ============================================================================
+# Kibana Role
+# ============================================================================
+
+- name: Install Kibana
+  ansible.builtin.apt:
+    name: "kibana={{ elk_version }}"
+    state: present
+  notify: Restart kibana
+
+# --- Certificate Permissions ---
+
+- name: Set Kibana cert directory ownership
+  ansible.builtin.file:
+    path: "{{ kibana_certs_dir }}"
+    state: directory
+    owner: root
+    group: kibana
+    mode: "0750"
+    recurse: true
+
+# --- Configuration ---
+
+- name: Deploy kibana.yml
+  ansible.builtin.template:
+    src: kibana.yml.j2
+    dest: /etc/kibana/kibana.yml
+    owner: root
+    group: kibana
+    mode: "0660"
+    backup: true
+  notify: Restart kibana
+
+# --- Kibana Keystore ---
+
+- name: Create Kibana keystore
+  ansible.builtin.command: /usr/share/kibana/bin/kibana-keystore create
+  args:
+    creates: /etc/kibana/kibana.keystore
+
+- name: Set kibana keystore permissions
+  ansible.builtin.file:
+    path: /etc/kibana/kibana.keystore
+    owner: root
+    group: kibana
+    mode: "0660"
+
+- name: Add elasticsearch password to Kibana keystore
+  ansible.builtin.shell: |
+    echo "{{ es_kibana_password }}" | \
+    /usr/share/kibana/bin/kibana-keystore add elasticsearch.password --stdin --force
+  changed_when: false
+  no_log: true
+
+- name: Add encryption key to Kibana keystore
+  ansible.builtin.shell: |
+    echo "{{ kibana_encryption_key }}" | \
+    /usr/share/kibana/bin/kibana-keystore add xpack.encryptedSavedObjects.encryptionKey --stdin --force
+  changed_when: false
+  no_log: true
+
+- name: Add reporting encryption key to Kibana keystore
+  ansible.builtin.shell: |
+    echo "{{ kibana_encryption_key }}" | \
+    /usr/share/kibana/bin/kibana-keystore add xpack.reporting.encryptionKey --stdin --force
+  changed_when: false
+  no_log: true
+
+- name: Add security encryption key to Kibana keystore
+  ansible.builtin.shell: |
+    echo "{{ kibana_encryption_key }}" | \
+    /usr/share/kibana/bin/kibana-keystore add xpack.security.encryptionKey --stdin --force
+  changed_when: false
+  no_log: true
+
+# --- Firewall ---
+
+- name: Allow Kibana port from anywhere
+  community.general.ufw:
+    rule: allow
+    port: "{{ kibana_port }}"
+    proto: tcp
+
+# --- Start ---
+
+- name: Enable and start Kibana
+  ansible.builtin.systemd:
+    name: kibana
+    enabled: true
+    state: started
+
+- name: Wait for Kibana to start
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: "{{ kibana_port }}"
+    delay: 15
+    timeout: 180

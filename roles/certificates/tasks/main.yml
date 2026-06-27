@@ -1,0 +1,213 @@
+---
+# ============================================================================
+# TLS Certificate Generation & Distribution
+# ============================================================================
+# Generates certs on the first master node and distributes to all nodes.
+# ELK 8.x requires TLS for both transport and HTTP layers.
+# ============================================================================
+
+- name: Create certificate working directory
+  ansible.builtin.file:
+    path: "{{ cert_generate_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# --- Run certificate generation ONLY on first master ---
+
+- name: Generate certificates on first master
+  when: inventory_hostname == groups['es_master'][0]
+  block:
+    - name: Ensure elasticsearch is installed (needed for certutil)
+      ansible.builtin.apt:
+        name: "elasticsearch={{ elk_version }}"
+        state: present
+
+    - name: Create instances.yml for certutil
+      ansible.builtin.template:
+        src: instances.yml.j2
+        dest: "{{ cert_generate_dir }}/instances.yml"
+        mode: "0600"
+
+    - name: Check if CA already exists
+      ansible.builtin.stat:
+        path: "{{ cert_generate_dir }}/ca.p12"
+      register: ca_exists
+
+    - name: Generate CA
+      ansible.builtin.command: >
+        /usr/share/elasticsearch/bin/elasticsearch-certutil ca
+        --out {{ cert_generate_dir }}/ca.p12
+        --pass "{{ cert_ca_pass }}"
+        --days {{ cert_validity_days }}
+        --silent
+      when: not ca_exists.stat.exists
+
+    - name: Generate CA PEM (for Logstash/Kibana)
+      ansible.builtin.shell: |
+        openssl pkcs12 -in {{ cert_generate_dir }}/ca.p12 \
+          -clcerts -nokeys -passin pass:"{{ cert_ca_pass }}" \
+          -out {{ cert_generate_dir }}/ca.crt
+      args:
+        creates: "{{ cert_generate_dir }}/ca.crt"
+
+    - name: Generate node certificates
+      ansible.builtin.command: >
+        /usr/share/elasticsearch/bin/elasticsearch-certutil cert
+        --ca {{ cert_generate_dir }}/ca.p12
+        --ca-pass "{{ cert_ca_pass }}"
+        --out {{ cert_generate_dir }}/{{ hostvars[item]['inventory_hostname'] }}.p12
+        --name {{ hostvars[item]['inventory_hostname'] }}
+        --dns {{ hostvars[item]['inventory_hostname'] }},localhost
+        --ip {{ hostvars[item]['ansible_host'] }},127.0.0.1
+        --pass ""
+        --days {{ cert_validity_days }}
+        --silent
+      loop: "{{ groups['elk'] }}"
+      args:
+        creates: "{{ cert_generate_dir }}/{{ hostvars[item]['inventory_hostname'] }}.p12"
+
+    - name: Generate HTTP certificate for Elasticsearch
+      ansible.builtin.command: >
+        /usr/share/elasticsearch/bin/elasticsearch-certutil http
+      environment:
+        ES_JAVA_OPTS: ""
+      args:
+        creates: "{{ cert_generate_dir }}/http_certs_generated"
+      ignore_errors: true
+
+    - name: Extract PEM from each node p12
+      ansible.builtin.shell: |
+        openssl pkcs12 -in {{ cert_generate_dir }}/{{ hostvars[item]['inventory_hostname'] }}.p12 \
+          -clcerts -nokeys -passin pass:"" \
+          -out {{ cert_generate_dir }}/{{ hostvars[item]['inventory_hostname'] }}.crt
+        openssl pkcs12 -in {{ cert_generate_dir }}/{{ hostvars[item]['inventory_hostname'] }}.p12 \
+          -nocerts -nodes -passin pass:"" \
+          -out {{ cert_generate_dir }}/{{ hostvars[item]['inventory_hostname'] }}.key
+      loop: "{{ groups['elk'] }}"
+      args:
+        creates: "{{ cert_generate_dir }}/{{ hostvars[item]['inventory_hostname'] }}.crt"
+
+    - name: Fetch all certificate files to controller
+      ansible.builtin.fetch:
+        src: "{{ cert_generate_dir }}/{{ item }}"
+        dest: "/tmp/elk-certs/"
+        flat: true
+      loop: >-
+        {{
+          ['ca.p12', 'ca.crt'] +
+          groups['elk'] | map('extract', hostvars, 'inventory_hostname') |
+            product(['.p12', '.crt', '.key']) | map('join') | list
+        }}
+
+# --- Distribute certs to ALL nodes ---
+
+- name: Create node certificate directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - "{{ es_certs_dir }}"
+    - "{{ logstash_certs_dir }}"
+    - "{{ kibana_certs_dir }}"
+  ignore_errors: true
+
+- name: Copy CA certificate to all nodes
+  ansible.builtin.copy:
+    src: "/tmp/elk-certs/ca.crt"
+    dest: "{{ es_certs_dir }}/ca.crt"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Copy node PKCS12 to all nodes
+  ansible.builtin.copy:
+    src: "/tmp/elk-certs/{{ inventory_hostname }}.p12"
+    dest: "{{ es_certs_dir }}/{{ inventory_hostname }}.p12"
+    owner: root
+    group: root
+    mode: "0640"
+
+- name: Copy node PEM cert to all nodes
+  ansible.builtin.copy:
+    src: "/tmp/elk-certs/{{ inventory_hostname }}.crt"
+    dest: "{{ es_certs_dir }}/{{ inventory_hostname }}.crt"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Copy node PEM key to all nodes
+  ansible.builtin.copy:
+    src: "/tmp/elk-certs/{{ inventory_hostname }}.key"
+    dest: "{{ es_certs_dir }}/{{ inventory_hostname }}.key"
+    owner: root
+    group: root
+    mode: "0640"
+
+# --- Distribute to Logstash directory ---
+
+- name: Copy certs to Logstash cert dir
+  when: inventory_hostname in groups.get('logstash', [])
+  block:
+    - name: Copy CA to Logstash
+      ansible.builtin.copy:
+        src: "/tmp/elk-certs/ca.crt"
+        dest: "{{ logstash_certs_dir }}/ca.crt"
+        owner: root
+        group: logstash
+        mode: "0644"
+      ignore_errors: true
+
+    - name: Copy node cert to Logstash
+      ansible.builtin.copy:
+        src: "/tmp/elk-certs/{{ inventory_hostname }}.crt"
+        dest: "{{ logstash_certs_dir }}/{{ inventory_hostname }}.crt"
+        owner: root
+        group: logstash
+        mode: "0644"
+      ignore_errors: true
+
+    - name: Copy node key to Logstash
+      ansible.builtin.copy:
+        src: "/tmp/elk-certs/{{ inventory_hostname }}.key"
+        dest: "{{ logstash_certs_dir }}/{{ inventory_hostname }}.key"
+        owner: root
+        group: logstash
+        mode: "0640"
+      ignore_errors: true
+
+# --- Distribute to Kibana directory ---
+
+- name: Copy certs to Kibana cert dir
+  when: inventory_hostname in groups.get('kibana', [])
+  block:
+    - name: Copy CA to Kibana
+      ansible.builtin.copy:
+        src: "/tmp/elk-certs/ca.crt"
+        dest: "{{ kibana_certs_dir }}/ca.crt"
+        owner: root
+        group: kibana
+        mode: "0644"
+      ignore_errors: true
+
+    - name: Copy node cert to Kibana
+      ansible.builtin.copy:
+        src: "/tmp/elk-certs/{{ inventory_hostname }}.crt"
+        dest: "{{ kibana_certs_dir }}/{{ inventory_hostname }}.crt"
+        owner: root
+        group: kibana
+        mode: "0644"
+      ignore_errors: true
+
+    - name: Copy node key to Kibana
+      ansible.builtin.copy:
+        src: "/tmp/elk-certs/{{ inventory_hostname }}.key"
+        dest: "{{ kibana_certs_dir }}/{{ inventory_hostname }}.key"
+        owner: root
+        group: kibana
+        mode: "0640"
+      ignore_errors: true

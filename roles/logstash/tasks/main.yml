@@ -1,0 +1,120 @@
+---
+# ============================================================================
+# Logstash Role
+# ============================================================================
+
+- name: Install Logstash
+  ansible.builtin.apt:
+    name: "logstash=1:{{ elk_version }}-1"
+    state: present
+  notify: Restart logstash
+
+# --- Certificate Permissions ---
+
+- name: Set Logstash cert directory ownership
+  ansible.builtin.file:
+    path: "{{ logstash_certs_dir }}"
+    state: directory
+    owner: root
+    group: logstash
+    mode: "0750"
+    recurse: true
+
+# --- Configuration ---
+
+- name: Deploy logstash.yml
+  ansible.builtin.template:
+    src: logstash.yml.j2
+    dest: /etc/logstash/logstash.yml
+    owner: root
+    group: logstash
+    mode: "0660"
+    backup: true
+  notify: Restart logstash
+
+- name: Deploy JVM options
+  ansible.builtin.template:
+    src: jvm.options.j2
+    dest: /etc/logstash/jvm.options
+    owner: root
+    group: logstash
+    mode: "0660"
+  notify: Restart logstash
+
+- name: Create pipeline config directory
+  ansible.builtin.file:
+    path: /etc/logstash/conf.d
+    state: directory
+    owner: root
+    group: logstash
+    mode: "0755"
+
+- name: Deploy pipelines.yml
+  ansible.builtin.template:
+    src: pipelines.yml.j2
+    dest: /etc/logstash/pipelines.yml
+    owner: root
+    group: logstash
+    mode: "0660"
+  notify: Restart logstash
+
+- name: Deploy main pipeline
+  ansible.builtin.template:
+    src: main-pipeline.conf.j2
+    dest: /etc/logstash/conf.d/main-pipeline.conf
+    owner: root
+    group: logstash
+    mode: "0660"
+  notify: Restart logstash
+
+- name: Deploy syslog pipeline
+  ansible.builtin.template:
+    src: syslog-pipeline.conf.j2
+    dest: /etc/logstash/conf.d/syslog-pipeline.conf
+    owner: root
+    group: logstash
+    mode: "0660"
+  notify: Restart logstash
+
+# --- Firewall ---
+
+- name: Allow Logstash Beats port
+  community.general.ufw:
+    rule: allow
+    port: "{{ logstash_beats_port }}"
+    proto: tcp
+
+- name: Allow Logstash syslog UDP
+  community.general.ufw:
+    rule: allow
+    port: "5514"
+    proto: udp
+
+- name: Allow Logstash syslog TCP
+  community.general.ufw:
+    rule: allow
+    port: "5514"
+    proto: tcp
+
+- name: Allow Logstash monitoring API
+  community.general.ufw:
+    rule: allow
+    port: "{{ logstash_http_port }}"
+    proto: tcp
+    src: "{{ hostvars[item]['ansible_host'] }}"
+  loop: "{{ groups['kibana'] }}"
+
+# --- Start ---
+
+- name: Enable and start Logstash
+  ansible.builtin.systemd:
+    name: logstash
+    enabled: true
+    state: started
+
+- name: Wait for Logstash to start
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: "{{ logstash_http_port }}"
+    delay: 15
+    timeout: 120

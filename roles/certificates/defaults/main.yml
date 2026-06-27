@@ -1,0 +1,4 @@
+---
+cert_ca_pass: "{{ vault_es_elastic_password }}"
+cert_validity_days: 3650
+cert_organization: "ELK Production"

@@ -1,0 +1,11 @@
+---
+# ============================================================================
+# VAULT FILE - Encrypt this with: ansible-vault encrypt vault.yml
+# ============================================================================
+# Usage: ansible-playbook site.yml --ask-vault-pass
+# Or:    ansible-playbook site.yml --vault-password-file ~/.vault_pass
+# ============================================================================
+
+vault_es_elastic_password: "CHANGE_ME_elastic_P@ssw0rd!"
+vault_es_kibana_password: "CHANGE_ME_kibana_P@ssw0rd!"
+vault_es_logstash_password: "CHANGE_ME_logstash_P@ssw0rd!"

@@ -1,0 +1,8 @@
+elasticsearch  soft  nofile  {{ es_max_open_files }}
+elasticsearch  hard  nofile  {{ es_max_open_files }}
+elasticsearch  soft  nproc   {{ es_max_open_files }}
+elasticsearch  hard  nproc   {{ es_max_open_files }}
+elasticsearch  soft  memlock unlimited
+elasticsearch  hard  memlock unlimited
+logstash       soft  nofile  {{ es_max_open_files }}
+logstash       hard  nofile  {{ es_max_open_files }}

@@ -1,0 +1,15 @@
+---
+# ============================================================================
+# Stage 5: Logstash
+# AWX Job Template: ELK - 05 - Logstash
+# ============================================================================
+- name: Deploy Logstash
+  hosts: logstash
+  become: true
+  roles:
+    - logstash
+
+  post_tasks:
+    - name: AWX — Report Logstash status
+      ansible.builtin.debug:
+        msg: "Logstash {{ inventory_hostname }} listening on beats:{{ logstash_beats_port }} syslog:5514"

@@ -1,0 +1,38 @@
+# Ansible
+*.retry
+/tmp/
+/facts_cache/
+
+# Vault (never commit unencrypted secrets)
+# vault.yml is kept but MUST be ansible-vault encrypted before commit
+# For AWX: secrets are managed via Custom Credential Type, not vault files
+
+# Certificates (generated at runtime)
+*.p12
+*.pem
+ca.crt
+*.key
+!/roles/certificates/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Execution Environment build artifacts
+context/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# AWX local testing
+/tmp/elk-certs/

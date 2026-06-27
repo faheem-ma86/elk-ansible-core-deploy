@@ -1,0 +1,10 @@
+instances:
+{% for host in groups['elk'] %}
+  - name: "{{ host }}"
+    dns:
+      - "{{ host }}"
+      - "localhost"
+    ip:
+      - "{{ hostvars[host]['ansible_host'] }}"
+      - "127.0.0.1"
+{% endfor %}

@@ -1,0 +1,81 @@
+{
+  "name": "ELK Deployment Parameters",
+  "description": "Runtime configuration for ELK stack deployment",
+  "spec": [
+    {
+      "question_name": "ELK Stack Version",
+      "question_description": "Version of Elasticsearch, Logstash, and Kibana to install (e.g. 8.15.3)",
+      "required": true,
+      "type": "text",
+      "variable": "elk_version",
+      "default": "8.15.3",
+      "min": 3,
+      "max": 16
+    },
+    {
+      "question_name": "Cluster Name",
+      "question_description": "Elasticsearch cluster.name value",
+      "required": true,
+      "type": "text",
+      "variable": "es_cluster_name",
+      "default": "elk-production",
+      "min": 3,
+      "max": 64
+    },
+    {
+      "question_name": "Master Node Heap",
+      "question_description": "JVM heap size for master-only nodes",
+      "required": true,
+      "type": "multiplechoice",
+      "variable": "es_heap_size_master",
+      "default": "2g",
+      "choices": ["1g", "2g", "4g"]
+    },
+    {
+      "question_name": "Hot Data Node Heap",
+      "question_description": "JVM heap size for hot-tier data nodes",
+      "required": true,
+      "type": "multiplechoice",
+      "variable": "es_heap_size_data_hot",
+      "default": "16g",
+      "choices": ["8g", "16g", "31g"]
+    },
+    {
+      "question_name": "Warm Data Node Heap",
+      "question_description": "JVM heap size for warm-tier data node",
+      "required": true,
+      "type": "multiplechoice",
+      "variable": "es_heap_size_data_warm",
+      "default": "8g",
+      "choices": ["4g", "8g", "16g"]
+    },
+    {
+      "question_name": "Cold Data Node Heap",
+      "question_description": "JVM heap size for cold-tier data node",
+      "required": true,
+      "type": "multiplechoice",
+      "variable": "es_heap_size_data_cold",
+      "default": "4g",
+      "choices": ["2g", "4g", "8g"]
+    },
+    {
+      "question_name": "Logstash Pipeline Workers",
+      "question_description": "Number of Logstash pipeline workers (typically matches vCPU count)",
+      "required": false,
+      "type": "integer",
+      "variable": "logstash_pipeline_workers",
+      "default": 4,
+      "min": 1,
+      "max": 16
+    },
+    {
+      "question_name": "Timezone",
+      "question_description": "Server timezone for chrony/NTP",
+      "required": false,
+      "type": "text",
+      "variable": "ntp_timezone",
+      "default": "UTC",
+      "max": 32
+    }
+  ]
+}

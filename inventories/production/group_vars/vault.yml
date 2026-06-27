@@ -1,0 +1,19 @@
+---
+# ============================================================================
+# VAULT FILE — LOCAL DEVELOPMENT ONLY
+# ============================================================================
+#
+# In AWX, these are NOT used. The Custom Credential Type "ELK Stack Passwords"
+# injects es_elastic_password / es_kibana_password / es_logstash_password
+# directly as extra_vars, which override group_vars automatically.
+#
+# For local runs:
+#   1. Set real passwords below
+#   2. Encrypt:  ansible-vault encrypt inventories/production/group_vars/vault.yml
+#   3. Run:      ansible-playbook site.yml --ask-vault-pass
+#
+# ============================================================================
+
+vault_es_elastic_password: "CHANGE_ME_elastic_P@ssw0rd!"
+vault_es_kibana_password: "CHANGE_ME_kibana_P@ssw0rd!"
+vault_es_logstash_password: "CHANGE_ME_logstash_P@ssw0rd!"

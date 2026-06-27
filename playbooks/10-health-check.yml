@@ -1,0 +1,161 @@
+---
+# ============================================================================
+# Day-2: Cluster Health Check
+# AWX Job Template: ELK - Health Check
+# ============================================================================
+# Designed for AWX Schedule (e.g., every 15 min).
+# Fails the job if cluster is RED, so AWX notifications fire.
+# ============================================================================
+
+- name: ELK Cluster Health Check
+  hosts: es_master[0]
+  become: true
+  gather_facts: false
+  vars:
+    es_api: "https://{{ ansible_host }}:9200"
+
+  tasks:
+    - name: Query cluster health
+      ansible.builtin.uri:
+        url: "{{ es_api }}/_cluster/health"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+      register: health
+
+    - name: Query node count
+      ansible.builtin.uri:
+        url: "{{ es_api }}/_cat/nodes?h=name,node.role,heap.percent,disk.used_percent,cpu&format=json"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+      register: nodes
+
+    - name: Query disk watermarks
+      ansible.builtin.uri:
+        url: "{{ es_api }}/_cat/allocation?h=node,disk.percent,disk.used,disk.avail&format=json"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+      register: allocation
+
+    - name: Query pending tasks
+      ansible.builtin.uri:
+        url: "{{ es_api }}/_cluster/pending_tasks"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+      register: pending
+
+    - name: Display health summary
+      ansible.builtin.debug:
+        msg: |
+          ══════════════════════════════════════════
+           ELK CLUSTER HEALTH REPORT
+          ══════════════════════════════════════════
+           Cluster:       {{ health.json.cluster_name }}
+           Status:        {{ health.json.status | upper }}
+           Nodes:         {{ health.json.number_of_nodes }}
+           Data Nodes:    {{ health.json.number_of_data_nodes }}
+           Active Shards: {{ health.json.active_shards }}
+           Relocating:    {{ health.json.relocating_shards }}
+           Initializing:  {{ health.json.initializing_shards }}
+           Unassigned:    {{ health.json.unassigned_shards }}
+           Pending Tasks: {{ pending.json.tasks | length }}
+          ══════════════════════════════════════════
+
+    - name: Display per-node metrics
+      ansible.builtin.debug:
+        msg: "{{ item.name }} | role={{ item['node.role'] }} | heap={{ item['heap.percent'] }}% | disk={{ item['disk.used_percent'] }}% | cpu={{ item.cpu }}%"
+      loop: "{{ nodes.json }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: FAIL if cluster is RED
+      ansible.builtin.assert:
+        that:
+          - health.json.status != "red"
+        fail_msg: >
+          CRITICAL: Cluster {{ health.json.cluster_name }} is RED!
+          Unassigned shards: {{ health.json.unassigned_shards }}
+          This will trigger AWX notification templates.
+        success_msg: "Cluster is {{ health.json.status | upper }}."
+
+    - name: WARN if cluster is YELLOW
+      ansible.builtin.debug:
+        msg: >
+          WARNING: Cluster is YELLOW.
+          Unassigned shards: {{ health.json.unassigned_shards }}.
+          Check replica allocation.
+      when: health.json.status == "yellow"
+
+    - name: WARN if any node disk above 80%
+      ansible.builtin.debug:
+        msg: "WARNING: {{ item.node }} disk at {{ item['disk.percent'] }}% — approaching high watermark"
+      loop: "{{ allocation.json }}"
+      loop_control:
+        label: "{{ item.node }}"
+      when: (item['disk.percent'] | default('0') | int) > 80
+
+- name: Check Logstash health
+  hosts: logstash
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check Logstash is running
+      ansible.builtin.systemd:
+        name: logstash
+      register: ls_svc
+
+    - name: Query Logstash stats
+      ansible.builtin.uri:
+        url: "http://{{ ansible_host }}:{{ logstash_http_port }}/_node/stats/pipelines"
+        method: GET
+      register: ls_stats
+      ignore_errors: true
+
+    - name: Report Logstash
+      ansible.builtin.debug:
+        msg: |
+          Logstash: {{ ls_svc.status.ActiveState }}
+          API: {{ 'reachable' if ls_stats.status | default(0) == 200 else 'UNREACHABLE' }}
+
+    - name: FAIL if Logstash is down
+      ansible.builtin.assert:
+        that:
+          - ls_svc.status.ActiveState == "active"
+        fail_msg: "CRITICAL: Logstash is not running on {{ inventory_hostname }}!"
+
+- name: Check Kibana health
+  hosts: kibana
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Query Kibana status API
+      ansible.builtin.uri:
+        url: "https://{{ ansible_host }}:{{ kibana_port }}/api/status"
+        method: GET
+        validate_certs: false
+        headers:
+          kbn-xsrf: "true"
+      register: kb_status
+      ignore_errors: true
+
+    - name: Report Kibana
+      ansible.builtin.debug:
+        msg: "Kibana: {{ kb_status.json.status.overall.level | default('UNREACHABLE') }}"
+
+    - name: FAIL if Kibana is unavailable
+      ansible.builtin.assert:
+        that:
+          - kb_status.status | default(0) == 200
+          - kb_status.json.status.overall.level | default('') == "available"
+        fail_msg: "CRITICAL: Kibana is not healthy on {{ inventory_hostname }}!"

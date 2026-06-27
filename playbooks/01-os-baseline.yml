@@ -1,0 +1,17 @@
+---
+# ============================================================================
+# Stage 1: OS Baseline
+# AWX Job Template: ELK - 01 - OS Baseline
+# ============================================================================
+- name: Apply common baseline to all ELK nodes
+  hosts: elk
+  become: true
+  roles:
+    - common
+
+  post_tasks:
+    - name: AWX — Report baseline completion
+      ansible.builtin.debug:
+        msg: >
+          OS baseline applied on {{ inventory_hostname }}.
+          Kernel tuning, repo setup, firewall skeleton, NTP — all done.

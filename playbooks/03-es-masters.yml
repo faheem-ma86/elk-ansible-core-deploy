@@ -1,0 +1,20 @@
+---
+# ============================================================================
+# Stage 3: Elasticsearch Master Nodes
+# AWX Job Template: ELK - 03 - ES Masters
+# ============================================================================
+- name: Deploy Elasticsearch master nodes
+  hosts: es_master
+  become: true
+  serial: 1
+  roles:
+    - role: elasticsearch
+      vars:
+        es_node_master: true
+        es_node_data: false
+        es_node_ingest: false
+
+  post_tasks:
+    - name: AWX — Report master node status
+      ansible.builtin.debug:
+        msg: "Elasticsearch master {{ inventory_hostname }} is up on {{ ansible_host }}:{{ es_http_port }}"

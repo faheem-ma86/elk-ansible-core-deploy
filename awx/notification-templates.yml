@@ -1,0 +1,85 @@
+---
+# ============================================================================
+# AWX Notification Templates
+# ============================================================================
+# Create these in AWX UI: Administration → Notification Templates
+# Then attach to Job Templates or Workflow under Notifications tab.
+# ============================================================================
+
+# --- Slack Notification ---
+slack:
+  name: "ELK Deploy — Slack"
+  notification_type: "slack"
+  notification_configuration:
+    token: "<SLACK_BOT_TOKEN>"                    # ← CHANGE
+    channels:
+      - "#elk-deployments"                        # ← CHANGE
+    hex_color: ""
+  messages:
+    started:
+      message: |
+        :rocket: *ELK Deployment Started*
+        Job: {{ job.name }}
+        Launched by: {{ job.launched_by }}
+        URL: {{ url }}
+    success:
+      message: |
+        :white_check_mark: *ELK Deployment Succeeded*
+        Job: {{ job.name }}
+        Duration: {{ job.elapsed }} seconds
+        URL: {{ url }}
+    error:
+      message: |
+        :x: *ELK Deployment FAILED*
+        Job: {{ job.name }}
+        Failed at: {{ job.failed_tasks | default('unknown') }}
+        URL: {{ url }}
+
+# --- Email Notification ---
+email:
+  name: "ELK Deploy — Email"
+  notification_type: "email"
+  notification_configuration:
+    host: "smtp.example.com"                      # ← CHANGE
+    port: 587
+    username: "awx-noreply@example.com"           # ← CHANGE
+    password: "<SMTP_PASSWORD>"                   # ← CHANGE
+    use_tls: true
+    use_ssl: false
+    sender: "awx-noreply@example.com"             # ← CHANGE
+    recipients:
+      - "devops-team@example.com"                 # ← CHANGE
+  messages:
+    started:
+      subject: "[AWX] ELK Deployment Started — {{ job.name }}"
+      body: |
+        ELK Stack deployment started.
+        Job: {{ job.name }}
+        Launched by: {{ job.launched_by }}
+        AWX URL: {{ url }}
+    success:
+      subject: "[AWX] ELK Deployment Succeeded — {{ job.name }}"
+      body: |
+        ELK Stack deployment completed successfully.
+        Job: {{ job.name }}
+        Duration: {{ job.elapsed }} seconds
+        AWX URL: {{ url }}
+    error:
+      subject: "[AWX] ELK Deployment FAILED — {{ job.name }}"
+      body: |
+        ELK Stack deployment failed!
+        Job: {{ job.name }}
+        AWX URL: {{ url }}
+
+        Investigate immediately.
+
+# --- Webhook Notification (generic) ---
+webhook:
+  name: "ELK Deploy — Webhook"
+  notification_type: "webhook"
+  notification_configuration:
+    url: "https://hooks.example.com/awx"          # ← CHANGE
+    http_method: "POST"
+    headers:
+      Content-Type: "application/json"
+      Authorization: "Bearer <TOKEN>"             # ← CHANGE

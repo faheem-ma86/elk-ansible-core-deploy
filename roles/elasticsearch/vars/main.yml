@@ -1,0 +1,7 @@
+---
+# Maps data tier to heap size
+es_heap_map:
+  master: "{{ es_heap_size_master }}"
+  hot: "{{ es_heap_size_data_hot }}"
+  warm: "{{ es_heap_size_data_warm }}"
+  cold: "{{ es_heap_size_data_cold }}"

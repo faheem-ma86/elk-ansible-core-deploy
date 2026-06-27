@@ -1,0 +1,5 @@
+---
+logstash_heap_size: "4g"
+logstash_pipeline_workers: 4
+logstash_pipeline_batch_size: 125
+logstash_pipeline_batch_delay: 50

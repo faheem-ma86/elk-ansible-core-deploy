@@ -1,0 +1,32 @@
+---
+# ============================================================================
+# Execution Environment Definition
+# ============================================================================
+# Build:  ansible-builder build -t elk-ee:latest -f execution-environment.yml
+# Push:   podman push elk-ee:latest <registry>/elk-ee:latest
+# In AWX: Administration → Execution Environments → Add
+#          Image: <registry>/elk-ee:latest
+# ============================================================================
+
+version: 3
+
+build_arg_defaults:
+  ANSIBLE_GALAXY_CLI_COLLECTION_OPTS: "--pre"
+
+dependencies:
+  galaxy: collections/requirements.yml
+  python:
+    - jmespath>=1.0.0
+    - netaddr>=0.8.0
+    - cryptography>=41.0.0
+  system:
+    - openssl-devel [platform:rpm]
+    - libssl-dev [platform:dpkg]
+
+images:
+  base_image:
+    name: "quay.io/ansible/awx-ee:latest"
+
+additional_build_steps:
+  append_final:
+    - RUN pip3 install --no-cache-dir jmespath netaddr

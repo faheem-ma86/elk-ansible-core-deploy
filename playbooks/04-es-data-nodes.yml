@@ -1,0 +1,42 @@
+---
+# ============================================================================
+# Stage 4: Elasticsearch Data Nodes (Hot / Warm / Cold)
+# AWX Job Template: ELK - 04 - ES Data Nodes
+# ============================================================================
+- name: Deploy Elasticsearch data hot nodes
+  hosts: es_data_hot
+  become: true
+  roles:
+    - role: elasticsearch
+      vars:
+        es_node_master: false
+        es_node_data: true
+        es_node_ingest: true
+        es_data_tier: hot
+
+- name: Deploy Elasticsearch data warm node
+  hosts: es_data_warm
+  become: true
+  roles:
+    - role: elasticsearch
+      vars:
+        es_node_master: false
+        es_node_data: true
+        es_node_ingest: false
+        es_data_tier: warm
+
+- name: Deploy Elasticsearch data cold node
+  hosts: es_data_cold
+  become: true
+  roles:
+    - role: elasticsearch
+      vars:
+        es_node_master: false
+        es_node_data: true
+        es_node_ingest: false
+        es_data_tier: cold
+
+  post_tasks:
+    - name: AWX — Report data node completion
+      ansible.builtin.debug:
+        msg: "All data nodes (hot/warm/cold) deployed."

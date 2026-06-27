@@ -1,0 +1,126 @@
+---
+# ============================================================================
+# ELK Cluster Verification Playbook
+# Usage: ansible-playbook verify-cluster.yml
+# ============================================================================
+
+- name: Verify Elasticsearch cluster health
+  hosts: es_master[0]
+  become: true
+  tasks:
+    - name: Check cluster health
+      ansible.builtin.uri:
+        url: "https://{{ ansible_host }}:9200/_cluster/health?pretty"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+      register: cluster_health
+
+    - name: Display cluster health
+      ansible.builtin.debug:
+        msg: |
+          ========================================
+          CLUSTER HEALTH
+          ========================================
+          Cluster:          {{ cluster_health.json.cluster_name }}
+          Status:           {{ cluster_health.json.status }}
+          Nodes:            {{ cluster_health.json.number_of_nodes }}
+          Data Nodes:       {{ cluster_health.json.number_of_data_nodes }}
+          Active Shards:    {{ cluster_health.json.active_shards }}
+          Relocating:       {{ cluster_health.json.relocating_shards }}
+          Unassigned:       {{ cluster_health.json.unassigned_shards }}
+          ========================================
+
+    - name: Check node roles
+      ansible.builtin.uri:
+        url: "https://{{ ansible_host }}:9200/_cat/nodes?v&h=name,node.role,heap.percent,disk.used_percent,cpu&s=name"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+        return_content: true
+      register: cat_nodes
+
+    - name: Display node status
+      ansible.builtin.debug:
+        msg: "{{ cat_nodes.content }}"
+
+    - name: Check node attributes (data tiers)
+      ansible.builtin.uri:
+        url: "https://{{ ansible_host }}:9200/_cat/nodeattrs?v&h=node,attr,value&s=node"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+        return_content: true
+      register: node_attrs
+
+    - name: Display node attributes
+      ansible.builtin.debug:
+        msg: "{{ node_attrs.content }}"
+
+    - name: Check ILM policies
+      ansible.builtin.uri:
+        url: "https://{{ ansible_host }}:9200/_ilm/policy/elk-tiered-policy?pretty"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+      register: ilm_policy
+      ignore_errors: true
+
+    - name: Display ILM policy status
+      ansible.builtin.debug:
+        msg: "ILM Policy 'elk-tiered-policy' exists: {{ ilm_policy.status == 200 }}"
+
+- name: Verify Logstash
+  hosts: logstash
+  become: true
+  tasks:
+    - name: Check Logstash service
+      ansible.builtin.systemd:
+        name: logstash
+      register: logstash_status
+
+    - name: Check Logstash API
+      ansible.builtin.uri:
+        url: "http://{{ ansible_host }}:{{ logstash_http_port }}/_node/stats"
+        method: GET
+      register: logstash_stats
+      ignore_errors: true
+
+    - name: Display Logstash status
+      ansible.builtin.debug:
+        msg: |
+          Logstash Service: {{ logstash_status.status.ActiveState }}
+          API Reachable: {{ logstash_stats.status | default('unreachable') }}
+
+- name: Verify Kibana
+  hosts: kibana
+  become: true
+  tasks:
+    - name: Check Kibana service
+      ansible.builtin.systemd:
+        name: kibana
+      register: kibana_status
+
+    - name: Check Kibana API
+      ansible.builtin.uri:
+        url: "https://{{ ansible_host }}:{{ kibana_port }}/api/status"
+        method: GET
+        validate_certs: false
+        headers:
+          kbn-xsrf: "true"
+      register: kibana_api
+      ignore_errors: true
+
+    - name: Display Kibana status
+      ansible.builtin.debug:
+        msg: |
+          Kibana Service: {{ kibana_status.status.ActiveState }}
+          Kibana Overall Status: {{ kibana_api.json.status.overall.level | default('unreachable') }}

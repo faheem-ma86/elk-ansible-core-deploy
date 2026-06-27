@@ -1,0 +1,100 @@
+---
+# ============================================================================
+# AWX Workflow Template Definition
+# ============================================================================
+# The setup-awx.sh script creates this automatically.
+# This file serves as documentation and for manual recreation.
+# ============================================================================
+#
+# DEPLOYMENT WORKFLOW (created by setup-awx.sh):
+#
+# ┌─────────────────┐
+# │ 01 OS Baseline  │
+# └───────┬─────────┘
+#         │ on_success
+# ┌───────▼──────────────┐
+# │ 02 TLS Certificates  │
+# └───────┬──────────────┘
+#         │ on_success
+# ┌───────▼─────────┐
+# │ 03 ES Masters   │  (serial: 1 — one at a time)
+# └───────┬─────────┘
+#         │ on_success
+# ┌───────▼──────────────┐
+# │ 04 ES Data Nodes     │  (hot → warm → cold)
+# └───────┬──────────────┘
+#         │ on_success
+# ┌───────▼─────────┐
+# │ 05 Logstash     │
+# └───────┬─────────┘
+#         │ on_success
+# ┌───────▼─────────┐
+# │ 06 Kibana       │
+# └───────┬─────────┘
+#         │ on_success
+# ┌───────▼─────────────┐
+# │ 07 Post Deploy      │  (ILM + users + index templates)
+# └───────┬─────────────┘
+#         │ on_success
+# ┌───────▼──────────────┐
+# │ 08 Verify Cluster    │
+# └──────────────────────┘
+#
+#
+# STANDALONE DAY-2 JOB TEMPLATES (not part of workflow):
+#
+#   ELK - Rolling Restart   → Zero-downtime ES node restart
+#   ELK - Health Check      → Cluster health (schedulable)
+#   ELK - Full Deploy       → Monolithic site.yml (with survey)
+#
+
+name: "ELK Full Stack Deploy"
+organization: "Default"
+inventory: "ELK Production"
+description: "Full ELK 8.x deployment — 8 sequential stages with failure gates"
+survey_enabled: false
+allow_simultaneous: false
+ask_variables_on_launch: true
+
+extra_vars:
+  elk_version: "8.15.3"
+  es_cluster_name: "elk-production"
+
+nodes:
+  - identifier: "os_baseline"
+    unified_job_template: "ELK - 01 - OS Baseline"
+    success_nodes:
+      - "tls_certificates"
+
+  - identifier: "tls_certificates"
+    unified_job_template: "ELK - 02 - TLS Certificates"
+    success_nodes:
+      - "es_masters"
+
+  - identifier: "es_masters"
+    unified_job_template: "ELK - 03 - ES Masters"
+    success_nodes:
+      - "es_data_nodes"
+
+  - identifier: "es_data_nodes"
+    unified_job_template: "ELK - 04 - ES Data Nodes"
+    success_nodes:
+      - "logstash"
+
+  - identifier: "logstash"
+    unified_job_template: "ELK - 05 - Logstash"
+    success_nodes:
+      - "kibana"
+
+  - identifier: "kibana"
+    unified_job_template: "ELK - 06 - Kibana"
+    success_nodes:
+      - "post_deploy"
+
+  - identifier: "post_deploy"
+    unified_job_template: "ELK - 07 - Post Deploy"
+    success_nodes:
+      - "verify_cluster"
+
+  - identifier: "verify_cluster"
+    unified_job_template: "ELK - 08 - Verify Cluster"

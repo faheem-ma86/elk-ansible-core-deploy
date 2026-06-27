@@ -1,0 +1,97 @@
+---
+# ============================================================================
+# Day-2: Rolling Restart (Zero-Downtime)
+# AWX Job Template: ELK - Rolling Restart
+# ============================================================================
+# Disables shard allocation → restarts each ES node one-by-one →
+# re-enables allocation → waits for green before proceeding to next node.
+# Safe for production use.
+# ============================================================================
+
+- name: Rolling restart — Elasticsearch nodes
+  hosts: elasticsearch
+  become: true
+  serial: 1
+  vars:
+    es_api: "https://{{ hostvars[groups['es_master'][0]]['ansible_host'] }}:9200"
+
+  pre_tasks:
+    - name: Disable shard allocation
+      ansible.builtin.uri:
+        url: "{{ es_api }}/_cluster/settings"
+        method: PUT
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+        body_format: json
+        body:
+          transient:
+            cluster.routing.allocation.enable: "primaries"
+        status_code: 200
+
+    - name: Perform synced flush (best-effort)
+      ansible.builtin.uri:
+        url: "{{ es_api }}/_flush/synced"
+        method: POST
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+        status_code: [200, 409]
+      ignore_errors: true
+
+  tasks:
+    - name: Restart Elasticsearch on {{ inventory_hostname }}
+      ansible.builtin.systemd:
+        name: elasticsearch
+        state: restarted
+
+    - name: Wait for node to rejoin cluster
+      ansible.builtin.uri:
+        url: "https://{{ ansible_host }}:9200/_cat/health?h=status"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+        return_content: true
+      register: node_health
+      retries: 60
+      delay: 5
+      until: node_health.status == 200
+
+  post_tasks:
+    - name: Re-enable shard allocation
+      ansible.builtin.uri:
+        url: "{{ es_api }}/_cluster/settings"
+        method: PUT
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+        body_format: json
+        body:
+          transient:
+            cluster.routing.allocation.enable: "all"
+        status_code: 200
+
+    - name: Wait for cluster green before next node
+      ansible.builtin.uri:
+        url: "{{ es_api }}/_cluster/health?wait_for_status=green&timeout=300s"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+      register: cluster_green
+      retries: 60
+      delay: 10
+      until: cluster_green.status == 200
+
+    - name: Report node restart complete
+      ansible.builtin.debug:
+        msg: >
+          {{ inventory_hostname }} restarted successfully.
+          Cluster status: {{ cluster_green.json.status }}
+          Relocating shards: {{ cluster_green.json.relocating_shards }}

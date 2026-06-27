@@ -1,0 +1,17 @@
+---
+# ============================================================================
+# Stage 2: TLS Certificates
+# AWX Job Template: ELK - 02 - TLS Certificates
+# ============================================================================
+- name: Generate and distribute TLS certificates
+  hosts: elk
+  become: true
+  roles:
+    - certificates
+
+  post_tasks:
+    - name: AWX — Report certificate distribution
+      ansible.builtin.debug:
+        msg: >
+          TLS certificates distributed to {{ inventory_hostname }}.
+          CA + node PKCS12 + PEM in place.

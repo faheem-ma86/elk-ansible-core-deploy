@@ -1,0 +1,114 @@
+---
+# ============================================================================
+# Stage 7: Post-Deploy — ILM + Index Templates + Cluster Validation
+# AWX Job Template: ELK - 07 - Post Deploy
+# ============================================================================
+- name: Initialize cluster security and ILM
+  hosts: es_master[0]
+  become: true
+  tasks:
+    - name: Wait for cluster to reach green status
+      ansible.builtin.uri:
+        url: "https://{{ ansible_host }}:9200/_cluster/health?wait_for_status=green&timeout=120s"
+        method: GET
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+      register: cluster_health
+      retries: 30
+      delay: 10
+      until: cluster_health.status == 200
+
+    - name: Display cluster health
+      ansible.builtin.debug:
+        msg: >
+          Cluster: {{ cluster_health.json.cluster_name }}
+          Status: {{ cluster_health.json.status }}
+          Nodes: {{ cluster_health.json.number_of_nodes }}
+          Data Nodes: {{ cluster_health.json.number_of_data_nodes }}
+
+    - name: Create ILM tiered policy
+      ansible.builtin.uri:
+        url: "https://{{ ansible_host }}:9200/_ilm/policy/elk-tiered-policy"
+        method: PUT
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+        body_format: json
+        body: |
+          {
+            "policy": {
+              "phases": {
+                "hot": {
+                  "min_age": "0ms",
+                  "actions": {
+                    "rollover": {
+                      "max_primary_shard_size": "50gb",
+                      "max_age": "7d"
+                    },
+                    "set_priority": { "priority": 100 }
+                  }
+                },
+                "warm": {
+                  "min_age": "7d",
+                  "actions": {
+                    "shrink": { "number_of_shards": 1 },
+                    "forcemerge": { "max_num_segments": 1 },
+                    "allocate": { "require": { "data": "warm" } },
+                    "set_priority": { "priority": 50 }
+                  }
+                },
+                "cold": {
+                  "min_age": "30d",
+                  "actions": {
+                    "allocate": { "require": { "data": "cold" } },
+                    "set_priority": { "priority": 0 }
+                  }
+                },
+                "delete": {
+                  "min_age": "90d",
+                  "actions": { "delete": {} }
+                }
+              }
+            }
+          }
+        status_code: 200
+
+    - name: Create index template with ILM binding
+      ansible.builtin.uri:
+        url: "https://{{ ansible_host }}:9200/_index_template/elk-logs-template"
+        method: PUT
+        user: "elastic"
+        password: "{{ es_elastic_password }}"
+        validate_certs: false
+        force_basic_auth: true
+        body_format: json
+        body: |
+          {
+            "index_patterns": ["logs-*", "filebeat-*", "logstash-*"],
+            "template": {
+              "settings": {
+                "number_of_shards": 2,
+                "number_of_replicas": 1,
+                "index.lifecycle.name": "elk-tiered-policy",
+                "index.routing.allocation.require.data": "hot"
+              }
+            },
+            "priority": 500
+          }
+        status_code: 200
+
+    - name: AWX — Final deployment summary
+      ansible.builtin.debug:
+        msg: |
+          ============================================================
+          ELK STACK DEPLOYMENT COMPLETE
+          ============================================================
+          Cluster:     {{ cluster_health.json.cluster_name }}
+          Status:      {{ cluster_health.json.status }}
+          Total Nodes: {{ cluster_health.json.number_of_nodes }}
+          ILM Policy:  elk-tiered-policy (hot→warm→cold→delete)
+          Kibana:      https://{{ hostvars[groups['kibana'][0]]['ansible_host'] }}:{{ kibana_port }}
+          ============================================================

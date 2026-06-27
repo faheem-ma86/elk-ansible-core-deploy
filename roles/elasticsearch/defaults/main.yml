@@ -1,0 +1,16 @@
+---
+# --- Node Role Defaults (overridden per play in site.yml) ---
+es_node_master: false
+es_node_data: false
+es_node_ingest: false
+es_data_tier: "hot"
+
+# --- JVM ---
+es_heap_size: "{{ es_heap_size_master }}"
+
+# --- Recovery ---
+es_gateway_recover_after_nodes: 2
+es_gateway_expected_nodes: 3
+
+# --- Indices ---
+es_action_destructive_requires_name: true
